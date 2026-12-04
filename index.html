@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <meta name="theme-color" content="#123c63" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="KeuanganKu" />
+  <link id="pwaManifestLink" rel="manifest" />
+  <link id="appleTouchIcon" rel="apple-touch-icon" />
   <title>Dashboard Keuangan</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -76,6 +81,14 @@
         <button type="button" onclick="refreshData(true)"
           class="col-span-2 sm:col-span-1 px-4 py-2.5 sm:py-2 text-xs sm:text-sm font-bold text-white rounded-xl amber-pill-btn hover:opacity-95 active:scale-[0.99] transition shadow-xs">
           Muat Ulang Data
+        </button>
+
+        <button id="installPwaBtn" type="button" onclick="promptInstallPwa()"
+          class="hidden col-span-2 sm:col-span-1 px-4 py-2.5 sm:py-2 text-xs sm:text-sm font-bold text-white rounded-xl navy-gradient-card hover:opacity-95 active:scale-[0.99] transition shadow-xs items-center justify-center gap-1.5">
+          <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+          <span>Install App</span>
         </button>
       </div>
     </header>
@@ -1204,6 +1217,141 @@
     initDefaults();
     refreshData(false);
     setInterval(() => refreshData(false), 60000);
+
+    // =========================================================================
+    // SINGLE-FILE PWA MANIFEST & SERVICE WORKER GENERATOR
+    // =========================================================================
+    let deferredInstallPrompt = null;
+
+    (function setupSingleFilePWA() {
+      try {
+        // 1. Buat ikon aplikasi SVG dinamis (Navy + Amber) dan konversi ke Data URI
+        const svgIcon = `
+          <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+            <defs>
+              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#16446e"/>
+                <stop offset="100%" stop-color="#0d2b49"/>
+              </linearGradient>
+              <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#fbbf24"/>
+                <stop offset="100%" stop-color="#f59e0b"/>
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+            <rect x="88" y="136" width="336" height="240" rx="36" fill="none" stroke="#ffffff" stroke-width="24" opacity="0.9"/>
+            <path d="M328 216h96v80h-96a40 40 0 0 1 0-80z" fill="url(#accent)"/>
+            <circle cx="332" cy="256" r="14" fill="#0d2b49"/>
+            <text x="132" y="274" font-family="Arial, sans-serif" font-weight="800" font-size="68" fill="#fbbf24">Rp</text>
+          </svg>
+        `.trim();
+
+        const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgIcon);
+        const appleIconEl = document.getElementById("appleTouchIcon");
+        if (appleIconEl) appleIconEl.href = iconUrl;
+
+        // 2. Buat Web App Manifest secara dinamis menggunakan Blob URL
+        const manifestData = {
+          name: "Dashboard Keuangan Sederhana",
+          short_name: "KeuanganKu",
+          description: "Aplikasi pencatatan pemasukan, pengeluaran, dan laporan arus kas terintegrasi Google Sheets.",
+          start_url: window.location.href,
+          display: "standalone",
+          orientation: "portrait",
+          background_color: "#eef2f6",
+          theme_color: "#123c63",
+          icons: [
+            {
+              src: iconUrl,
+              sizes: "192x192",
+              type: "image/svg+xml",
+              purpose: "any maskable"
+            },
+            {
+              src: iconUrl,
+              sizes: "512x512",
+              type: "image/svg+xml",
+              purpose: "any maskable"
+            }
+          ]
+        };
+
+        const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: "application/manifest+json" });
+        const manifestUrl = URL.createObjectURL(manifestBlob);
+        const manifestLink = document.getElementById("pwaManifestLink");
+        if (manifestLink) manifestLink.href = manifestUrl;
+
+        // 3. Daftarkan Service Worker bawaan via Blob URL (jika origin mengizinkan)
+        if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
+          const swCode = `
+            const CACHE_NAME = 'keuangan-pwa-v1';
+            self.addEventListener('install', (event) => {
+              self.skipWaiting();
+            });
+            self.addEventListener('activate', (event) => {
+              event.waitUntil(clients.claim());
+            });
+            self.addEventListener('fetch', (event) => {
+              if (event.request.method !== 'GET') return;
+              event.respondWith(
+                fetch(event.request)
+                  .then((response) => {
+                    const cloned = response.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned)).catch(() => {});
+                    return response;
+                  })
+                  .catch(() => caches.match(event.request))
+              );
+            });
+          `;
+          const swBlob = new Blob([swCode], { type: "application/javascript" });
+          const swUrl = URL.createObjectURL(swBlob);
+          navigator.serviceWorker.register(swUrl).catch(() => {
+            // Di lingkungan sandboxed iframe (seperti Apps Script), SW dari blob mungkin dibatasi browser
+          });
+        }
+      } catch (err) {
+        console.warn("PWA init info:", err);
+      }
+    })();
+
+    // Tangkap event beforeinstallprompt untuk memunculkan tombol "Install App"
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const installBtn = document.getElementById("installPwaBtn");
+      if (installBtn) {
+        installBtn.classList.remove("hidden");
+        installBtn.classList.add("inline-flex");
+      }
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      const installBtn = document.getElementById("installPwaBtn");
+      if (installBtn) {
+        installBtn.classList.add("hidden");
+        installBtn.classList.remove("inline-flex");
+      }
+      showToast("Aplikasi KeuanganKu berhasil di-install!");
+    });
+
+    window.promptInstallPwa = async function () {
+      if (!deferredInstallPrompt) {
+        showToast("Gunakan menu browser 'Tambahkan ke Layar Utama' untuk meng-install.");
+        return;
+      }
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === "accepted") {
+        deferredInstallPrompt = null;
+        const installBtn = document.getElementById("installPwaBtn");
+        if (installBtn) {
+          installBtn.classList.add("hidden");
+          installBtn.classList.remove("inline-flex");
+        }
+      }
+    };
   </script>
 </body>
 </html>
